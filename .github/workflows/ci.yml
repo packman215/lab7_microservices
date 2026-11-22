@@ -1,0 +1,36 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Create clean virtual environment and install dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/python -m pip install -r storage/requirements.txt -r api-gateway/requirements.txt -r requirements-dev.txt
+      - name: Ruff
+        run: .venv/bin/ruff check .
+      - name: Mypy Storage
+        working-directory: storage
+        run: ../.venv/bin/mypy app
+      - name: Mypy Gateway
+        working-directory: api-gateway
+        run: ../.venv/bin/mypy app
+      - name: Pytest Storage
+        working-directory: storage
+        run: ../.venv/bin/python -m pytest -v tests
+      - name: Pytest Gateway
+        working-directory: api-gateway
+        run: ../.venv/bin/python -m pytest -v tests
+      - name: Build Storage image
+        run: docker build -t lab6-storage ./storage
+      - name: Build Gateway image
+        run: docker build -t lab6-api-gateway ./api-gateway
