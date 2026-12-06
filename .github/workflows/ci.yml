@@ -1,36 +1,119 @@
 name: CI
+
 on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
-  checks:
+  quality:
+    name: Code quality and tests
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
       - name: Create clean virtual environment and install dependencies
         run: |
           python -m venv .venv
           .venv/bin/python -m pip install --upgrade pip
-          .venv/bin/python -m pip install -r storage/requirements.txt -r api-gateway/requirements.txt -r requirements-dev.txt
+          .venv/bin/python -m pip install \
+            -r storage/requirements.txt \
+            -r api-gateway/requirements.txt \
+            -r requirements-dev.txt
+
       - name: Ruff
         run: .venv/bin/ruff check .
+
       - name: Mypy Storage
         working-directory: storage
         run: ../.venv/bin/mypy app
+
       - name: Mypy Gateway
         working-directory: api-gateway
         run: ../.venv/bin/mypy app
+
       - name: Pytest Storage
         working-directory: storage
         run: ../.venv/bin/python -m pytest -v tests
+
       - name: Pytest Gateway
         working-directory: api-gateway
         run: ../.venv/bin/python -m pytest -v tests
+
+  sast:
+    name: SAST - Bandit
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Bandit
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install bandit
+
+      - name: Scan Python source
+        run: |
+          bandit -r storage/app api-gateway/app -ll
+
+  sca:
+    name: SCA - pip-audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pip-audit
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pip-audit
+
+      - name: Audit Storage dependencies
+        run: |
+          pip-audit -r storage/requirements.txt
+
+      - name: Audit Gateway dependencies
+        run: |
+          pip-audit -r api-gateway/requirements.txt
+
+  secrets:
+    name: Secret scanning - Gitleaks
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Scan repository for secrets
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  build:
+    name: Build Docker images
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
       - name: Build Storage image
-        run: docker build -t lab6-storage ./storage
+        run: docker build -t lab6-storage:latest ./storage
+
       - name: Build Gateway image
-        run: docker build -t lab6-api-gateway ./api-gateway
+        run: docker build -t lab6-api-gateway:latest ./api-gateway
