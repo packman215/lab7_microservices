@@ -1,60 +1,66 @@
-name: CI
+name: Lab 7 Security CI
 
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+
   quality:
     name: Code quality and tests
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v6
 
-      - uses: actions/setup-python@v5
+      - name: Setup Python
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
-      - name: Create clean virtual environment and install dependencies
+      - name: Install project dependencies
         run: |
-          python -m venv .venv
-          .venv/bin/python -m pip install --upgrade pip
-          .venv/bin/python -m pip install \
+          python -m pip install --upgrade pip
+          python -m pip install \
             -r storage/requirements.txt \
             -r api-gateway/requirements.txt \
             -r requirements-dev.txt
 
       - name: Ruff
-        run: .venv/bin/ruff check .
+        run: ruff check .
 
       - name: Mypy Storage
         working-directory: storage
-        run: ../.venv/bin/mypy app
+        run: python -m mypy app
 
       - name: Mypy Gateway
         working-directory: api-gateway
-        run: ../.venv/bin/mypy app
+        run: python -m mypy app
 
       - name: Pytest Storage
         working-directory: storage
-        run: ../.venv/bin/python -m pytest -v tests
+        run: python -m pytest -v tests
 
       - name: Pytest Gateway
         working-directory: api-gateway
-        run: ../.venv/bin/python -m pytest -v tests
+        run: python -m pytest -v tests
+
 
   sast:
     name: SAST - Bandit
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v6
 
-      - uses: actions/setup-python@v5
+      - name: Setup Python
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -63,18 +69,21 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install bandit
 
-      - name: Scan Python source
+      - name: Run Bandit
         run: |
           bandit -r storage/app api-gateway/app -ll
+
 
   sca:
     name: SCA - pip-audit
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v6
 
-      - uses: actions/setup-python@v5
+      - name: Setup Python
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -91,27 +100,43 @@ jobs:
         run: |
           pip-audit -r api-gateway/requirements.txt
 
-    secrets:
+      - name: Audit Development dependencies
+        run: |
+          pip-audit -r requirements-dev.txt
+
+
+  secret_scan:
     name: Secret scanning - Gitleaks
     runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      pull-requests: write
+
     steps:
       - name: Checkout full repository history
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
       - name: Gitleaks
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
 
   build:
     name: Build Docker images
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v6
 
       - name: Build Storage image
-        run: docker build -t lab6-storage:latest ./storage
+        run: |
+          docker build -t lab6-storage ./storage
 
       - name: Build Gateway image
-        run: docker build -t lab6-api-gateway:latest ./api-gateway
+        run: |
+          docker build -t lab6-api-gateway ./api-gateway
